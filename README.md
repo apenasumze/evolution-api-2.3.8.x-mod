@@ -53,12 +53,13 @@ docker build --memory=4g --memory-swap=4g --cpu-quota=250000 \
 
 ## Imagem publicada (GHCR)
 
-O workflow `.github/workflows/imagem.yml` publica em `ghcr.io/<owner>/<repo>`:
+O workflow `.github/workflows/imagem.yml` publica em
+`ghcr.io/apenasumze/evolution-api-2.3.8.x-mod`:
 
 ```bash
-docker pull ghcr.io/<owner>/<repo>:2.3.8.4
+docker pull ghcr.io/apenasumze/evolution-api-2.3.8.x-mod:2.3.8.4
 # ou pela tag do commit:
-docker pull ghcr.io/<owner>/<repo>:sha-<commit>
+docker pull ghcr.io/apenasumze/evolution-api-2.3.8.x-mod:sha-<commit>
 ```
 
 Tags geradas: branch, tag Git, `sha-<commit>` e a versão do `package.json`.
