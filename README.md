@@ -64,6 +64,22 @@ docker pull ghcr.io/apenasumze/evolution-api-2.3.8.x-mod:sha-<commit>
 
 Tags geradas: branch, tag Git, `sha-<commit>` e a versão do `package.json`.
 
+## Release
+
+Tag `vX.Y.Z.W` dispara `.github/workflows/release.yml`:
+
+1. valida que a tag bate com `evolution-api-2.3.8.4/package.json` (falha se não bater);
+2. builda e publica a imagem no GHCR (`X.Y.Z.W`, `vX.Y.Z.W`, `sha-<commit>`);
+3. cria o GitHub Release com `evolution-api-X.Y.Z.W-image.tar.gz` e o `.sha256`.
+
+```bash
+git tag -a v2.3.8.4 -m "Evolution API 2.3.8.4"
+git push origin v2.3.8.4
+```
+
+O build da `main` continua no `imagem.yml`; o `release.yml` cuida só de tags. Para reexecutar um
+release existente sem criar tag nova, use `workflow_dispatch` com a tag e `dry_run=false`.
+
 ## Deploy
 
 ```bash
