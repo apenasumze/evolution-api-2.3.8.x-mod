@@ -1,13 +1,12 @@
 # Build e publica a imagem da Evolution API 2.3.8.4 no GHCR.
 #
-# Fluxo: push na main ou tag v* -> build -> push ghcr.io/<owner>/<repo>:<tag>
-# A imagem publicada é a mesma que roda em produção (fonte + patches já aplicados).
+# Fluxo: push na main -> build -> push ghcr.io/<owner>/<repo>:main
+# Tags v* são tratadas pelo release.yml (build + GHCR + GitHub Release).
 name: imagem
 
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   workflow_dispatch:
 
 env:

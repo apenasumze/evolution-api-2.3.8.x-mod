@@ -1,0 +1,121 @@
+# Release da imagem: tag v* -> valida versão -> build/push no GHCR -> GitHub Release
+# com a imagem em tar.gz e o sha256.
+#
+# O build da main continua no imagem.yml; este workflow cuida só de tags.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag existente (ex.: v2.3.8.4)"
+        required: true
+      dry_run:
+        description: "Só validar e buildar, sem criar o Release"
+        type: boolean
+        default: true
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+  CONTEXTO: evolution-api-2.3.8.4
+
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    outputs:
+      versao: ${{ steps.ver.outputs.versao }}
+      tag: ${{ steps.ver.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Tag e package.json têm de bater
+        id: ver
+        run: |
+          set -euo pipefail
+          versao=$(jq -r .version "$CONTEXTO/package.json")
+          tag="${{ inputs.tag || github.ref_name }}"
+          if [ "v$versao" != "$tag" ]; then
+            echo "tag $tag nao corresponde a package.json v$versao" >&2
+            exit 1
+          fi
+          echo "versao=$versao" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: validar
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.validar.outputs.tag }}
+
+      - name: Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Login no GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Metadados
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=ref,event=tag
+            type=sha,prefix=sha-
+            type=raw,value=${{ needs.validar.outputs.versao }}
+
+      - name: Build e push
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ env.CONTEXTO }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  release:
+    needs: [validar, build]
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.validar.outputs.tag }}
+
+      - name: Baixar a imagem publicada
+        run: docker pull "$IMAGE:${{ needs.validar.outputs.versao }}"
+
+      - name: Empacotar imagem e sha256
+        run: |
+          set -euo pipefail
+          nome="evolution-api-${{ needs.validar.outputs.versao }}-image.tar.gz"
+          docker save "$IMAGE:${{ needs.validar.outputs.versao }}" | gzip -1 > "$nome"
+          sha256sum "$nome" > "$nome.sha256"
+          ls -lh "$nome"
+
+      - name: Criar Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          nome="evolution-api-${{ needs.validar.outputs.versao }}-image.tar.gz"
+          gh release create "${{ needs.validar.outputs.tag }}" \
+            --title "Evolution API ${{ needs.validar.outputs.versao }}" \
+            --generate-notes \
+            "$nome" "$nome.sha256"
