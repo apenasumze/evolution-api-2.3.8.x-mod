@@ -4,19 +4,29 @@ Fork da [Evolution API](https://github.com/EvolutionAPI/evolution-api) **2.3.8**
 correções no envio de **status/story** (`POST /message/sendStatus/<instância>`) e o backport de
 mensagens interativas (botões, listas, PIX e carrossel).
 
-Nada fora de `sendStatus` foi alterado. Os diffs completos estão em [`patches/`](patches/).
+Este fork tem três camadas, separadas de propósito:
+
+1. **Correções de `sendStatus`** (5 itens) e o **backport de mensagens interativas**
+   (botões, listas, PIX e carrossel) — o diff único e aplicável sobre a 2.3.8 oficial está em
+   [`patches/status-e-carrossel.diff`](patches/status-e-carrossel.diff).
+2. **Hardening local** (chave de API obrigatória) — [`patches/hardening-autenticacao.diff`](patches/hardening-autenticacao.diff).
+   É uma mudança de comportamento que **não** vai no PR ao upstream.
+3. **Empacotamento** (Dockerfile, compose, CI, manager) — específico deste fork.
+
+O patch de código foi verificado com `git apply --check` sobre a tag **2.3.8** limpa do
+`evolution-foundation/evolution-api`.
 
 ## Estrutura
 
 ```
 evolution-api-2.3.8.4/   fonte completo + Dockerfile (contexto do build)
-patches/                 diffs aplicados sobre a base 2.3.8
-.github/workflows/       build e publicação da imagem no GHCR
+  manager/dist/          painel web (build do upstream, servido em /manager)
+patches/                 diff único de código + patch de hardening
+.github/workflows/       build (main) e release (tag) no GHCR
 ```
 
-A imagem **não é versionada no Git** — 381 MB, acima do limite de 100 MB por arquivo do GitHub.
-Ela é publicada no **GHCR** pelo workflow a cada push na `main` ou tag `v*`, e também pode ser
-distribuída como asset de Release.
+A imagem **não é versionada no Git** (1,87 GB; o GitHub bloqueia arquivo >100 MB). Ela é publicada
+no **GHCR** e o Release anexa um `tar.gz` de ~380 MB com a imagem para `docker load`.
 
 ## O que este fork corrige
 
@@ -31,8 +41,7 @@ Todas em `sendStatus`:
 | 5 | Vídeo de status aceita **base64** além de URL | idem |
 
 Detalhes de implementação e a ordem de build/validação estão em
-[`patches/patch-status-imagem-20261211.diff`](patches/patch-status-imagem-20261211.diff) e no
-`README.md` da distribuição.
+[`patches/status-e-carrossel.diff`](patches/status-e-carrossel.diff).
 
 ## Build
 
@@ -62,7 +71,8 @@ docker pull ghcr.io/apenasumze/evolution-api-2.3.8.x-mod:2.3.8.4
 docker pull ghcr.io/apenasumze/evolution-api-2.3.8.x-mod:sha-<commit>
 ```
 
-Tags geradas: branch, tag Git, `sha-<commit>` e a versão do `package.json`.
+O build da `main` publica `main` e `sha-<commit>`; a tag de versão (`2.3.8.4`, `v2.3.8.4`) só é
+escrita pelo workflow de release, para não mudar debaixo de quem já consome.
 
 ## Release
 
@@ -79,6 +89,24 @@ git push origin v2.3.8.4
 
 O build da `main` continua no `imagem.yml`; o `release.yml` cuida só de tags. Para reexecutar um
 release existente sem criar tag nova, use `workflow_dispatch` com a tag e `dry_run=false`.
+
+## PR para o upstream
+
+O diff de código é independente do fork. Para abrir um PR em
+`evolution-foundation/evolution-api`:
+
+```bash
+git clone https://github.com/EvolutionAPI/evolution-api.git
+cd evolution-api
+git checkout 2.3.8
+git apply --check /caminho/patches/status-e-carrossel.diff   # tem de passar sem saída
+git apply /caminho/patches/status-e-carrossel.diff
+git checkout -b feat/status-e-carrossel
+```
+
+O patch cobre seis arquivos (controller, DTO, router, schema, service e o helper de mensagens
+interativas) e **não** inclui o hardening da chave, o bump de versão nem o compose — esses ficam
+só neste fork. O teste fica em `tests/interactive.test.ts` e roda com `npx tsx tests/interactive.test.ts`.
 
 ## Deploy
 

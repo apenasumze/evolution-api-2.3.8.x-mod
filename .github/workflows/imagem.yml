@@ -23,10 +23,6 @@ jobs:
       # falham no checkout v4 com "couldn't find remote ref".
       - uses: actions/checkout@v7
 
-      - name: Versão no fonte
-        id: ver
-        run: echo "versao=$(jq -r .version evolution-api-2.3.8.4/package.json)" >> "$GITHUB_OUTPUT"
-
       - name: Buildx
         uses: docker/setup-buildx-action@v4
 
@@ -44,9 +40,7 @@ jobs:
           images: ${{ env.IMAGE }}
           tags: |
             type=ref,event=branch
-            type=ref,event=tag
             type=sha,prefix=sha-
-            type=raw,value=${{ steps.ver.outputs.versao }}
 
       - name: Build e push
         uses: docker/build-push-action@v7

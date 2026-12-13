@@ -109,13 +109,17 @@ jobs:
           sha256sum "$nome" > "$nome.sha256"
           ls -lh "$nome"
 
-      - name: Criar Release
+      - name: Criar ou atualizar Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           nome="evolution-api-${{ needs.validar.outputs.versao }}-image.tar.gz"
-          gh release create "${{ needs.validar.outputs.tag }}" \
-            --title "Evolution API ${{ needs.validar.outputs.versao }}" \
-            --generate-notes \
-            "$nome" "$nome.sha256"
+          if gh release view "${{ needs.validar.outputs.tag }}" >/dev/null 2>&1; then
+            gh release upload "${{ needs.validar.outputs.tag }}" "$nome" "$nome.sha256" --clobber
+          else
+            gh release create "${{ needs.validar.outputs.tag }}" \
+              --title "Evolution API ${{ needs.validar.outputs.versao }}" \
+              --generate-notes \
+              "$nome" "$nome.sha256"
+          fi

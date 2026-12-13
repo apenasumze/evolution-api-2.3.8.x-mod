@@ -1,0 +1,1065 @@
+diff --git a/package.json b/package.json
+index 292e8f5..a77451e 100644
+--- a/package.json
++++ b/package.json
+@@ -9,7 +9,7 @@
+     "start": "tsx ./src/main.ts",
+     "start:prod": "node dist/main",
+     "dev:server": "tsx watch ./src/main.ts",
+-    "test": "tsx watch ./test/all.test.ts",
++    "test": "tsx --test tests/*.test.ts",
+     "lint": "eslint --fix --ext .ts src",
+     "lint:check": "eslint --ext .ts src",
+     "commit": "cz",
+diff --git a/src/api/controllers/sendMessage.controller.ts b/src/api/controllers/sendMessage.controller.ts
+index 64aa1c8..f31d1a2 100644
+--- a/src/api/controllers/sendMessage.controller.ts
++++ b/src/api/controllers/sendMessage.controller.ts
+@@ -2,6 +2,7 @@ import { InstanceDto } from '@api/dto/instance.dto';
+ import {
+   SendAudioDto,
+   SendButtonsDto,
++  SendCarouselDto,
+   SendContactDto,
+   SendListDto,
+   SendLocationDto,
+@@ -78,6 +79,10 @@ export class SendMessageController {
+     return await this.waMonitor.waInstances[instanceName].buttonMessage(data);
+   }
+ 
++  public async sendCarousel({ instanceName }: InstanceDto, data: SendCarouselDto) {
++    return await this.waMonitor.waInstances[instanceName].carouselMessage(data);
++  }
++
+   public async sendLocation({ instanceName }: InstanceDto, data: SendLocationDto) {
+     return await this.waMonitor.waInstances[instanceName].locationMessage(data);
+   }
+diff --git a/src/api/dto/sendMessage.dto.ts b/src/api/dto/sendMessage.dto.ts
+index ba9ecf5..d9ee3ef 100644
+--- a/src/api/dto/sendMessage.dto.ts
++++ b/src/api/dto/sendMessage.dto.ts
+@@ -120,6 +120,19 @@ export class SendButtonsDto extends Metadata {
+   buttons: Button[];
+ }
+ 
++export class CarouselCard {
++  title?: string;
++  body: string;
++  footer?: string;
++  imageUrl?: string;
++  buttons: Button[];
++}
++
++export class SendCarouselDto extends Metadata {
++  body: string;
++  cards: CarouselCard[];
++}
++
+ export class SendLocationDto extends Metadata {
+   latitude: number;
+   longitude: number;
+diff --git a/src/api/integrations/channel/whatsapp/helpers/interactiveMessage.helper.ts b/src/api/integrations/channel/whatsapp/helpers/interactiveMessage.helper.ts
+new file mode 100644
+index 0000000..70d1ebc
+--- /dev/null
++++ b/src/api/integrations/channel/whatsapp/helpers/interactiveMessage.helper.ts
+@@ -0,0 +1,195 @@
++import { Button, KeyType } from '@api/dto/sendMessage.dto';
++import { BinaryNode } from 'baileys';
++
++export type BizMode = 'attribute' | 'child' | 'both';
++
++export function buildPaymentBizNode(
++  name: 'payment_info' | 'order_details' = 'payment_info',
++  mode: BizMode = 'attribute',
++): BinaryNode {
++  // WhatsApp sends payment requests as an attribute-only <biz native_flow_name="..."/>
++  // (no <interactive> child). Adding the child makes the server reject the message.
++  if (mode === 'child') {
++    return {
++      tag: 'biz',
++      attrs: {},
++      content: [
++        {
++          tag: 'interactive',
++          attrs: { type: 'native_flow', v: '1' },
++          content: [{ tag: 'native_flow', attrs: { name } }],
++        },
++      ],
++    };
++  }
++  return {
++    tag: 'biz',
++    attrs: { native_flow_name: name },
++    content:
++      mode === 'both'
++        ? [
++            {
++              tag: 'interactive',
++              attrs: { type: 'native_flow', v: '1' },
++              content: [{ tag: 'native_flow', attrs: { name } }],
++            },
++          ]
++        : [],
++  };
++}
++
++export function buildInteractiveBizNode(mode: BizMode = 'child'): BinaryNode {
++  const interactive = {
++    tag: 'interactive',
++    attrs: { type: 'native_flow', v: '1' },
++    content: [{ tag: 'native_flow', attrs: { v: '9', name: 'mixed' } }],
++  };
++  if (mode === 'attribute') {
++    return { tag: 'biz', attrs: { native_flow_name: 'mixed' }, content: [] };
++  }
++  return {
++    tag: 'biz',
++    attrs: mode === 'both' ? { native_flow_name: 'mixed' } : {},
++    content: [interactive],
++  };
++}
++
++/**
++ * Biz node específico para `listMessage` legado.
++ * Necessário para o WhatsApp Web/Desktop renderizar a lista — o moderno
++ * (`interactiveMessage` + `single_select`) não é renderizado no Web.
++ */
++export function buildListBizNode(): BinaryNode {
++  return {
++    tag: 'biz',
++    attrs: {},
++    content: [{ tag: 'list', attrs: { type: 'product_list', v: '2' } }],
++  };
++}
++
++type NativeFlowButton = { name: string; buttonParamsJson: string };
++
++type NativeFlowDeps = {
++  generateRandomId: () => string;
++  mapKeyType: Map<KeyType, string>;
++};
++
++export function toNativeFlowButton(button: Button, deps: NativeFlowDeps): NativeFlowButton {
++  const displayText = button.displayText ?? '';
++
++  switch (button.type) {
++    case 'url':
++      return {
++        name: 'cta_url',
++        buttonParamsJson: JSON.stringify({
++          display_text: displayText,
++          url: button.url,
++          merchant_url: button.url,
++        }),
++      };
++
++    case 'call':
++      return {
++        name: 'cta_call',
++        buttonParamsJson: JSON.stringify({
++          display_text: displayText,
++          phone_number: button.phoneNumber,
++        }),
++      };
++
++    case 'copy':
++      return {
++        name: 'cta_copy',
++        buttonParamsJson: JSON.stringify({
++          display_text: displayText,
++          copy_code: button.copyCode,
++        }),
++      };
++
++    case 'reply':
++      return {
++        name: 'quick_reply',
++        buttonParamsJson: JSON.stringify({
++          display_text: displayText,
++          id: button.id ?? deps.generateRandomId(),
++        }),
++      };
++
++    case 'pix':
++      return {
++        name: 'payment_info',
++        buttonParamsJson: JSON.stringify({
++          currency: button.currency ?? 'BRL',
++          total_amount: { value: 0, offset: 1 },
++          reference_id: deps.generateRandomId(),
++          type: 'physical-goods',
++          order: {
++            items: [
++              {
++                name: '',
++                retailer_id: `custom-item-${deps.generateRandomId()}`,
++                amount: { value: 0, offset: 1 },
++                quantity: 0,
++              },
++            ],
++            order_type: 'ORDER_WITHOUT_AMOUNT',
++            status: 'payment_requested',
++            subtotal: { value: 0, offset: 1 },
++          },
++          payment_settings: [
++            {
++              type: 'pix_static_code',
++              pix_static_code: {
++                merchant_name: button.name,
++                key: button.key,
++                key_type: deps.mapKeyType.get(button.keyType),
++              },
++            },
++            {
++              type: 'cards',
++              cards: { enabled: false },
++            },
++          ],
++          external_payment_configurations: [
++            {
++              payment_instruction: '',
++              type: 'payment_instruction',
++            },
++          ],
++          additional_note: '',
++        }),
++      };
++
++    default:
++      throw new Error(`Unsupported button type: ${(button as Button).type}`);
++  }
++}
++
++type ListSection = {
++  title: string;
++  rows: Array<{ title: string; description?: string; rowId: string }>;
++};
++
++export function buildSingleSelectButton(buttonText: string, sections: ListSection[]): NativeFlowButton {
++  const buttonParams = {
++    title: buttonText || ' ',
++    sections: (sections || []).map((section) => ({
++      title: section.title || ' ',
++      highlight_label: '',
++      rows: (section.rows || []).map((row, index) => {
++        const rowTitle = row.title || ' ';
++        return {
++          header: rowTitle,
++          title: rowTitle,
++          description: row.description || ' ',
++          id: row.rowId || `row_${index}`,
++        };
++      }),
++    })),
++  };
++
++  return {
++    name: 'single_select',
++    buttonParamsJson: JSON.stringify(buttonParams),
++  };
++}
+diff --git a/src/api/integrations/channel/whatsapp/whatsapp.baileys.service.ts b/src/api/integrations/channel/whatsapp/whatsapp.baileys.service.ts
+index 60e857f..fd352ec 100644
+--- a/src/api/integrations/channel/whatsapp/whatsapp.baileys.service.ts
++++ b/src/api/integrations/channel/whatsapp/whatsapp.baileys.service.ts
+@@ -33,12 +33,14 @@ import { InstanceDto, SetPresenceDto } from '@api/dto/instance.dto';
+ import { HandleLabelDto, LabelDto } from '@api/dto/label.dto';
+ import {
+   Button,
++  CarouselCard,
+   ContactMessage,
+   KeyType,
+   MediaMessage,
+   Options,
+   SendAudioDto,
+   SendButtonsDto,
++  SendCarouselDto,
+   SendContactDto,
+   SendListDto,
+   SendLocationDto,
+@@ -52,6 +54,13 @@ import {
+   StatusMessage,
+   TypeButton,
+ } from '@api/dto/sendMessage.dto';
++import {
++  BizMode,
++  buildInteractiveBizNode,
++  buildListBizNode,
++  buildPaymentBizNode,
++  toNativeFlowButton,
++} from '@api/integrations/channel/whatsapp/helpers/interactiveMessage.helper';
+ import { chatwootImport } from '@api/integrations/chatbot/chatwoot/utils/chatwoot-import-helper';
+ import * as s3Service from '@api/integrations/storage/s3/libs/minio.server';
+ import { ProviderFiles } from '@api/provider/sessions';
+@@ -92,6 +101,7 @@ import { useMultiFileAuthStateRedisDb } from '@utils/use-multi-file-auth-state-r
+ import axios from 'axios';
+ import makeWASocket, {
+   AnyMessageContent,
++  BinaryNode,
+   BufferedEventData,
+   BufferJSON,
+   CacheStore,
+@@ -135,7 +145,7 @@ import { Label } from 'baileys/lib/Types/Label';
+ import { LabelAssociation } from 'baileys/lib/Types/LabelAssociation';
+ import { spawn } from 'child_process';
+ import { isArray, isBase64, isURL } from 'class-validator';
+-import { createHash } from 'crypto';
++import { createHash, randomBytes } from 'crypto';
+ import EventEmitter2 from 'eventemitter2';
+ import ffmpeg from 'fluent-ffmpeg';
+ import FormData from 'form-data';
+@@ -256,6 +266,15 @@ export class BaileysStartupService extends ChannelStartupService {
+   private readonly MESSAGE_CACHE_TTL_SECONDS = 5 * 60; // 5 minutes - avoid duplicate message processing
+   private readonly UPDATE_CACHE_TTL_SECONDS = 30 * 60; // 30 minutes - avoid duplicate status updates
+ 
++  // Envelope experiments (Gate Interactive 3). Defaults preserve the validated behavior.
++  private readonly interactiveEnvelope = (process.env.INTERACTIVE_ENVELOPE || 'interactive').toLowerCase();
++  private readonly interactiveBizMode = (process.env.INTERACTIVE_BIZ_MODE || 'child').toLowerCase() as BizMode;
++  private readonly interactivePaymentBizMode = (process.env.INTERACTIVE_PAYMENT_BIZ_MODE || 'attribute').toLowerCase() as BizMode;
++  private readonly interactiveBotNode = (process.env.INTERACTIVE_BOT_NODE || 'false').toLowerCase() === 'true';
++  private readonly includeMessageSecret = (process.env.INTERACTIVE_MESSAGE_SECRET || 'true').toLowerCase() !== 'false';
++  private readonly carouselCardParams = (process.env.CAROUSEL_CARD_PARAMS || 'without').toLowerCase();
++  private readonly copyButtonId = (process.env.INTERACTIVE_COPY_ID || 'without').toLowerCase();
++
+   public stateConnection: wa.StateConnection = { state: 'close' };
+ 
+   public phoneNumber: string;
+@@ -2136,6 +2155,7 @@ export class BaileysStartupService extends ChannelStartupService {
+     messageId?: string,
+     ephemeralExpiration?: number,
+     contextInfo?: any,
++    additionalNodes?: BinaryNode[],
+     // participants?: GroupParticipant[],
+   ) {
+     sender = sender.toLowerCase();
+@@ -2155,14 +2175,22 @@ export class BaileysStartupService extends ChannelStartupService {
+     // NOTE: NÃO DEVEMOS GERAR O messageId AQUI, SOMENTE SE VIER INFORMADO POR PARAMETRO. A GERAÇÃO ANTERIOR IMPEDE O WZAP DE IDENTIFICAR A SOURCE.
+     if (messageId) option.messageId = messageId;
+ 
+-    if (message['viewOnceMessage']) {
++    if (
++      message['viewOnceMessage'] ||
++      message['interactiveMessage'] ||
++      message['listMessage'] ||
++      message['documentWithCaptionMessage']
++    ) {
+       const m = generateWAMessageFromContent(sender, message, {
+         timestamp: new Date(),
+         userJid: this.instance.wuid,
+         messageId,
+         quoted,
+       });
+-      const id = await this.client.relayMessage(sender, message, { messageId });
++      const id = await this.client.relayMessage(sender, message, {
++        messageId,
++        ...(additionalNodes?.length ? { additionalNodes } : {}),
++      });
+       m.key = { id: id, remoteJid: sender, participant: isPnUser(sender) ? sender : undefined, fromMe: true };
+       for (const [key, value] of Object.entries(m)) {
+         if (!value || (isArray(value) && value.length) === 0) {
+@@ -2291,6 +2319,7 @@ export class BaileysStartupService extends ChannelStartupService {
+     message: T,
+     options?: Options,
+     isIntegration = false,
++    additionalNodes?: BinaryNode[],
+   ) {
+     const isWA = (await this.whatsappNumber({ numbers: [number] }))?.shift();
+ 
+@@ -2392,6 +2421,8 @@ export class BaileysStartupService extends ChannelStartupService {
+           quoted,
+           null,
+           group?.ephemeralDuration,
++          undefined,
++          additionalNodes,
+           // group?.participants,
+         );
+       } else {
+@@ -2415,6 +2446,7 @@ export class BaileysStartupService extends ChannelStartupService {
+           null,
+           undefined,
+           contextInfo,
++          additionalNodes,
+         );
+       }
+ 
+@@ -2663,6 +2695,16 @@ export class BaileysStartupService extends ChannelStartupService {
+     );
+   }
+ 
++
++  private normalizarStatusJidList(lista: string[]): string[] {
++    if (!Array.isArray(lista)) return lista;
++
++    return lista
++      .map((item) => String(item).trim())
++      .filter(Boolean)
++      .map((item) => (item.includes('@') ? item : createJid(item)));
++  }
++
+   private async formatStatusMessage(status: StatusMessage) {
+     if (!status.type) {
+       throw new BadRequestException('Type is required');
+@@ -2679,7 +2721,21 @@ export class BaileysStartupService extends ChannelStartupService {
+         throw new BadRequestException('Contacts not found');
+       }
+ 
+-      status.statusJidList = contacts.filter((contact) => contact.pushName).map((contact) => contact.remoteJid);
++      // Grupos nao sao destinatarios de status; ack 479 se entrarem na lista.
++      const jids = contacts
++        .filter((contact) => contact.pushName && contact.remoteJid && !contact.remoteJid.includes('@g.us'))
++        .map((contact) => contact.remoteJid);
++
++      // Lista mista PN + LID e rejeitada pelo servidor (ack 479). PN e o formato
++      // comprovado em producao; LID so entra quando nao houver PN nenhum.
++      const lids = jids.filter((jid) => jid.includes('@lid'));
++      const pns = jids.filter((jid) => jid.includes('@s.whatsapp.net'));
++
++      status.statusJidList = pns.length ? pns : lids;
++
++      if (!status.statusJidList.length) {
++        throw new BadRequestException('Contacts not found');
++      }
+     }
+ 
+     if (!status.statusJidList?.length && !status.allContacts) {
+@@ -2701,15 +2757,22 @@ export class BaileysStartupService extends ChannelStartupService {
+       };
+     }
+     if (status.type === 'image') {
++      // Aceita URL, caminho de arquivo ou base64 (antes, base64 virava nome de
++      // arquivo e estourava ENAMETOOLONG).
++      const imagem = isURL(status.content) ? { url: status.content } : Buffer.from(status.content, 'base64');
++
+       return {
+-        content: { image: { url: status.content }, caption: status.caption },
++        content: { image: imagem, caption: status.caption },
+         option: { statusJidList: status.statusJidList },
+       };
+     }
+ 
+     if (status.type === 'video') {
++      // Aceita URL, caminho de arquivo ou base64.
++      const video = isURL(status.content) ? { url: status.content } : Buffer.from(status.content, 'base64');
++
+       return {
+-        content: { video: { url: status.content }, caption: status.caption },
++        content: { video: video, caption: status.caption },
+         option: { statusJidList: status.statusJidList },
+       };
+     }
+@@ -2738,6 +2801,10 @@ export class BaileysStartupService extends ChannelStartupService {
+ 
+     const status = await this.formatStatusMessage(mediaData);
+ 
++    if (status?.option?.statusJidList) {
++      status.option.statusJidList = this.normalizarStatusJidList(status.option.statusJidList);
++    }
++
+     const statusSent = await this.sendMessageWithTyping('status@broadcast', { status });
+ 
+     return statusSent;
+@@ -3045,18 +3112,21 @@ export class BaileysStartupService extends ChannelStartupService {
+     }
+ 
+     return new Promise<Buffer>((resolve, reject) => {
++      // Status de voz: WhatsApp exige OGG/Opus (AAC/mp4 nao renderiza como status).
+       const ffmpegProcess = spawn(ffmpegPath.path, [
+         '-i',
+         'pipe:0',
+         '-vn',
+-        '-ab',
+-        '128k',
++        '-c:a',
++        'libopus',
++        '-b:a',
++        '64k',
+         '-ar',
+-        '44100',
++        '48000',
++        '-ac',
++        '1',
+         '-f',
+-        'mp4',
+-        '-movflags',
+-        'frag_keyframe+empty_moov',
++        'ogg',
+         'pipe:1',
+       ]);
+ 
+@@ -3310,106 +3380,172 @@ export class BaileysStartupService extends ChannelStartupService {
+     ['random', 'EVP'],
+   ]);
+ 
++  private buildInteractivePayload(interactiveMessage: any, payment = false): proto.IMessage {
++    const base: any = { interactiveMessage };
++    if (this.includeMessageSecret) {
++      base.messageContextInfo = { messageSecret: randomBytes(32) };
++    }
++    if (this.interactiveEnvelope === 'viewonce') {
++      return { viewOnceMessage: { message: base } };
++    }
++    if (this.interactiveEnvelope === 'documentwithcaption') {
++      return { documentWithCaptionMessage: { message: base } };
++    }
++    return base;
++  }
++
++  private buildInteractiveNodes(number: string, payment = false): BinaryNode[] {
++    const mode = payment ? this.interactivePaymentBizMode : this.interactiveBizMode;
++    const nodes: BinaryNode[] = [
++      payment ? buildPaymentBizNode('payment_info', mode) : buildInteractiveBizNode(mode),
++    ];
++    if (this.interactiveBotNode && !isJidGroup(number)) {
++      nodes.push({ tag: 'bot', attrs: { biz_bot: '1' }, content: [] });
++    }
++    return nodes;
++  }
++
+   public async buttonMessage(data: SendButtonsDto) {
+-    if (data.buttons.length === 0) {
++    if (!data.buttons || data.buttons.length === 0) {
+       throw new BadRequestException('At least one button is required');
+     }
+ 
+     const hasReplyButtons = data.buttons.some((btn) => btn.type === 'reply');
+-
+     const hasPixButton = data.buttons.some((btn) => btn.type === 'pix');
++    const hasCopyButton = data.buttons.some((btn) => btn.type === 'copy');
++    const hasCTAButtons = data.buttons.some((btn) => btn.type === 'url' || btn.type === 'call' || btn.type === 'copy');
++
++    if (hasCopyButton && !data.thumbnailUrl) {
++      throw new BadRequestException(
++        'Copy buttons require an image header (thumbnailUrl) or a carousel. Send thumbnailUrl with the copy button, or use /message/sendCarousel.',
++      );
++    }
+ 
+-    const hasOtherButtons = data.buttons.some((btn) => btn.type !== 'reply' && btn.type !== 'pix');
++    /* =========================
++     * REGRAS DE VALIDAÇÃO
++     * ========================= */
+ 
+-    if (hasReplyButtons) {
+-      if (data.buttons.length > 3) {
+-        throw new BadRequestException('Maximum of 3 reply buttons allowed');
+-      }
+-      if (hasOtherButtons) {
+-        throw new BadRequestException('Reply buttons cannot be mixed with other button types');
+-      }
++    // Reply
++    if (hasReplyButtons && data.buttons.length > 3) {
++      throw new BadRequestException('Maximum of 3 reply buttons allowed');
+     }
+ 
+-    if (hasPixButton) {
+-      if (data.buttons.length > 1) {
+-        throw new BadRequestException('Only one PIX button is allowed');
+-      }
+-      if (hasOtherButtons) {
+-        throw new BadRequestException('PIX button cannot be mixed with other button types');
+-      }
++    // PIX
++    if (hasPixButton && data.buttons.filter((btn) => btn.type === 'pix').length > 1) {
++      throw new BadRequestException('Only one PIX button is allowed');
++    }
+ 
+-      const message: proto.IMessage = {
+-        viewOnceMessage: {
+-          message: {
+-            interactiveMessage: {
+-              nativeFlowMessage: {
+-                buttons: [{ name: this.mapType.get('pix'), buttonParamsJson: this.toJSONString(data.buttons[0]) }],
+-                messageParamsJson: JSON.stringify({ from: 'api', templateId: v4() }),
+-              },
+-            },
++    if (hasPixButton) {
++      const message = this.buildInteractivePayload(
++        {
++          nativeFlowMessage: {
++            buttons: data.buttons.map((button) =>
++              toNativeFlowButton(button, {
++                generateRandomId: () => this.generateRandomId(),
++                mapKeyType: this.mapKeyType,
++              }),
++            ),
++            messageParamsJson: JSON.stringify({
++              from: 'api',
++              templateId: v4(),
++            }),
+           },
+         },
+-      };
++        true,
++      );
+ 
+-      return await this.sendMessageWithTyping(data.number, message, {
+-        delay: data?.delay,
+-        presence: 'composing',
+-        quoted: data?.quoted,
+-        mentionsEveryOne: data?.mentionsEveryOne,
+-        mentioned: data?.mentioned,
+-      });
++      return await this.sendMessageWithTyping(
++        data.number,
++        message,
++        {
++          delay: data?.delay,
++          presence: 'composing',
++          quoted: data?.quoted,
++          mentionsEveryOne: data?.mentionsEveryOne,
++          mentioned: data?.mentioned,
++        },
++        false,
++        this.buildInteractiveNodes(data.number, true),
++      );
+     }
+ 
+-    const generate = await (async () => {
+-      if (data?.thumbnailUrl) {
+-        return await this.prepareMediaMessage({ mediatype: 'image', media: data.thumbnailUrl });
++    // CTA (url / call / copy)
++    if (hasCTAButtons) {
++      if (data.buttons.length > 3) {
++        throw new BadRequestException('Maximum of 3 buttons allowed');
+       }
+-    })();
++    }
+ 
+-    const buttons = data.buttons.map((value) => {
+-      return { name: this.mapType.get(value.type), buttonParamsJson: this.toJSONString(value) };
+-    });
++    /* =========================
++     * HEADER (opcional)
++     * ========================= */
+ 
+-    const message: proto.IMessage = {
+-      viewOnceMessage: {
+-        message: {
+-          interactiveMessage: {
+-            body: {
+-              text: (() => {
+-                let t = '*' + data.title + '*';
+-                if (data?.description) {
+-                  t += '\n\n';
+-                  t += data.description;
+-                  t += '\n';
+-                }
+-                return t;
+-              })(),
+-            },
+-            footer: { text: data?.footer },
+-            header: (() => {
+-              if (generate?.message?.imageMessage) {
+-                return {
+-                  hasMediaAttachment: !!generate.message.imageMessage,
+-                  imageMessage: generate.message.imageMessage,
+-                };
+-              }
+-            })(),
+-            nativeFlowMessage: {
+-              buttons: buttons,
+-              messageParamsJson: JSON.stringify({ from: 'api', templateId: v4() }),
+-            },
+-          },
++    const generatedMedia = data?.thumbnailUrl
++      ? await this.prepareMediaMessage({ mediatype: 'image', media: data.thumbnailUrl })
++      : null;
++
++    /* =========================
++     * BOTÕES
++     * ========================= */
++
++    const buttons = data.buttons.map((btn) => ({
++      name: this.mapType.get(btn.type),
++      buttonParamsJson: this.toJSONString(btn),
++    }));
++    if (this.copyButtonId === 'with') {
++      for (const button of buttons) {
++        if (button.name !== 'cta_copy') continue;
++        const params = JSON.parse(button.buttonParamsJson) as Record<string, string>;
++        if (!params.id && params.copy_code) params.id = params.copy_code;
++        button.buttonParamsJson = JSON.stringify(params);
++      }
++    }
++    /* =========================
++     * MENSAGEM FINAL
++     * ========================= */
++
++    const message = this.buildInteractivePayload(
++      {
++        body: {
++          text: (() => {
++            let text = `*${data.title}*`;
++            if (data?.description) {
++              text += `\n\n${data.description}`;
++            }
++            return text;
++          })(),
++        },
++        footer: data?.footer ? { text: data.footer } : undefined,
++        header: generatedMedia?.message?.imageMessage
++          ? {
++              hasMediaAttachment: true,
++              imageMessage: generatedMedia.message.imageMessage,
++            }
++          : undefined,
++        nativeFlowMessage: {
++          buttons,
++          messageParamsJson: JSON.stringify({
++            from: 'api',
++            templateId: v4(),
++          }),
+         },
+       },
+-    };
++      false,
++    );
+ 
+-    return await this.sendMessageWithTyping(data.number, message, {
+-      delay: data?.delay,
+-      presence: 'composing',
+-      quoted: data?.quoted,
+-      mentionsEveryOne: data?.mentionsEveryOne,
+-      mentioned: data?.mentioned,
+-    });
++    return await this.sendMessageWithTyping(
++      data.number,
++      message,
++      {
++        delay: data?.delay,
++        presence: 'composing',
++        quoted: data?.quoted,
++        mentionsEveryOne: data?.mentionsEveryOne,
++        mentioned: data?.mentioned,
++      },
++      false,
++      this.buildInteractiveNodes(data.number, false),
++    );
+   }
+ 
+   public async locationMessage(data: SendLocationDto) {
+@@ -3434,18 +3570,131 @@ export class BaileysStartupService extends ChannelStartupService {
+   }
+ 
+   public async listMessage(data: SendListDto) {
++    // Formato LEGADO (`listMessage` com listType SINGLE_SELECT) — funciona em Web, iOS e Android.
++    // O formato moderno (interactiveMessage + nativeFlowMessage com single_select) só renderiza
++    // em mobile recente; no WhatsApp Web/Desktop a mensagem chega vazia.
++    const message: proto.IMessage = {
++      listMessage: {
++        title: data.title || '',
++        description: data.description || '',
++        buttonText: data.buttonText || 'Ver Menu',
++        footerText: data.footerText || '',
++        listType: proto.Message.ListMessage.ListType.SINGLE_SELECT,
++        sections: (data.sections || []).map((section) => ({
++          title: section.title || '',
++          rows: (section.rows || []).map((row) => ({
++            title: row.title || '',
++            description: row.description || '',
++            rowId: row.rowId || '',
++          })),
++        })),
++      },
++    };
++
+     return await this.sendMessageWithTyping(
+       data.number,
++      message,
+       {
+-        listMessage: {
+-          title: data.title,
+-          description: data.description,
+-          buttonText: data?.buttonText,
+-          footerText: data?.footerText,
+-          sections: data.sections,
+-          listType: 2,
+-        },
++        delay: data?.delay,
++        presence: 'composing',
++        quoted: data?.quoted,
++        mentionsEveryOne: data?.mentionsEveryOne,
++        mentioned: data?.mentioned,
+       },
++      false,
++      [buildListBizNode()],
++    );
++  }
++
++  public async carouselMessage(data: SendCarouselDto) {
++    if (!data.cards?.length) {
++      throw new BadRequestException('At least one card is required');
++    }
++    if (data.cards.length > 10) {
++      throw new BadRequestException('Maximum of 10 cards allowed');
++    }
++
++    // WhatsApp only renders carousel cards that carry media; a card without
++    // imageUrl is delivered but shows up as "message not supported".
++    for (const [index, card] of data.cards.entries()) {
++      if (!card.imageUrl) {
++        throw new BadRequestException(`Card ${index + 1} requires imageUrl: carousel cards without media are not rendered`);
++      }
++    }
++
++    for (const card of data.cards) {
++      if (!card.buttons?.length) {
++        throw new BadRequestException('Each card must have at least one button');
++      }
++      if (card.buttons.length > 3) {
++        throw new BadRequestException('Maximum of 3 buttons per card');
++      }
++      if (card.buttons.some((b) => b.type === 'pix')) {
++        throw new BadRequestException('PIX buttons are not supported in carousel');
++      }
++    }
++
++    const buildCardButtons = (card: CarouselCard) =>
++      card.buttons.map((btn) =>
++        toNativeFlowButton(btn, {
++          generateRandomId: this.generateRandomId.bind(this),
++          mapKeyType: this.mapKeyType,
++        }),
++      );
++
++    // Otimização iOS: 1 card sem imagem → nativeFlowMessage direto (sem carouselMessage wrapper)
++    // Single card WITH image is rendered as a carousel (validated on device).
++    // Only a single card WITHOUT media falls back to a plain interactive message.
++    const isSingleNoImage = data.cards.length === 1 && !data.cards[0].imageUrl;
++
++    let interactiveMessage: proto.Message.IInteractiveMessage;
++
++    if (isSingleNoImage) {
++      const card = data.cards[0];
++      interactiveMessage = {
++        body: { text: card.body },
++        footer: card.footer ? { text: card.footer } : undefined,
++        nativeFlowMessage: {
++          buttons: buildCardButtons(card),
++          messageParamsJson: JSON.stringify({ from: 'api', templateId: v4() }),
++        },
++      };
++    } else {
++      const withCardParams = this.carouselCardParams === 'with';
++      const cards = await Promise.all(
++        data.cards.map(async (card) => {
++          let header: proto.Message.InteractiveMessage.IHeader | undefined;
++          if (card.imageUrl) {
++            const prepared = await this.prepareMediaMessage({ mediatype: 'image', media: card.imageUrl });
++            if (prepared?.message?.imageMessage) {
++              header = { hasMediaAttachment: true, imageMessage: prepared.message.imageMessage };
++            }
++          }
++          return {
++            header,
++            body: { text: card.body },
++            footer: card.footer ? { text: card.footer } : undefined,
++            nativeFlowMessage: withCardParams
++              ? {
++                  buttons: buildCardButtons(card),
++                  messageParamsJson: JSON.stringify({ from: 'api', templateId: v4() }),
++                }
++              : { buttons: buildCardButtons(card) },
++          } as proto.Message.IInteractiveMessage;
++        }),
++      );
++
++      interactiveMessage = {
++        body: { text: data.body },
++        carouselMessage: { cards, messageVersion: 1 },
++      };
++    }
++
++    const message = this.buildInteractivePayload(interactiveMessage, false);
++
++    return await this.sendMessageWithTyping(
++      data.number,
++      message,
+       {
+         delay: data?.delay,
+         presence: 'composing',
+@@ -3453,6 +3702,8 @@ export class BaileysStartupService extends ChannelStartupService {
+         mentionsEveryOne: data?.mentionsEveryOne,
+         mentioned: data?.mentioned,
+       },
++      false,
++      this.buildInteractiveNodes(data.number, false),
+     );
+   }
+ 
+diff --git a/src/api/routes/sendMessage.router.ts b/src/api/routes/sendMessage.router.ts
+index cd073db..5187648 100644
+--- a/src/api/routes/sendMessage.router.ts
++++ b/src/api/routes/sendMessage.router.ts
+@@ -2,6 +2,7 @@ import { RouterBroker } from '@api/abstract/abstract.router';
+ import {
+   SendAudioDto,
+   SendButtonsDto,
++  SendCarouselDto,
+   SendContactDto,
+   SendListDto,
+   SendLocationDto,
+@@ -18,6 +19,7 @@ import { sendMessageController } from '@api/server.module';
+ import {
+   audioMessageSchema,
+   buttonsMessageSchema,
++  carouselMessageSchema,
+   contactMessageSchema,
+   listMessageSchema,
+   locationMessageSchema,
+@@ -180,6 +182,16 @@ export class MessageRouter extends RouterBroker {
+           execute: (instance, data) => sendMessageController.sendButtons(instance, data),
+         });
+ 
++        return res.status(HttpStatus.CREATED).json(response);
++      })
++      .post(this.routerPath('sendCarousel'), ...guards, async (req, res) => {
++        const response = await this.dataValidate<SendCarouselDto>({
++          request: req,
++          schema: carouselMessageSchema,
++          ClassRef: SendCarouselDto,
++          execute: (instance, data) => sendMessageController.sendCarousel(instance, data),
++        });
++
+         return res.status(HttpStatus.CREATED).json(response);
+       });
+   }
+diff --git a/src/validate/message.schema.ts b/src/validate/message.schema.ts
+index d514c61..ffd1952 100644
+--- a/src/validate/message.schema.ts
++++ b/src/validate/message.schema.ts
+@@ -313,7 +313,7 @@ export const pollMessageSchema: JSONSchema7 = {
+     selectableCount: { type: 'integer', minimum: 0, maximum: 10 },
+     values: {
+       type: 'array',
+-      minItems: 2,
++      minItems: 1,
+       maxItems: 10,
+       uniqueItems: true,
+       items: {
+@@ -447,3 +447,62 @@ export const buttonsMessageSchema: JSONSchema7 = {
+   },
+   required: ['number'],
+ };
++
++export const carouselMessageSchema: JSONSchema7 = {
++  $id: v4(),
++  type: 'object',
++  properties: {
++    number: { ...numberDefinition },
++    body: { type: 'string', minLength: 1 },
++    cards: {
++      type: 'array',
++      minItems: 1,
++      maxItems: 10,
++      items: {
++        type: 'object',
++        properties: {
++          title: { type: 'string' },
++          body: { type: 'string', minLength: 1 },
++          footer: { type: 'string' },
++          imageUrl: { type: 'string' },
++          buttons: {
++            type: 'array',
++            minItems: 1,
++            maxItems: 3,
++            items: {
++              type: 'object',
++              properties: {
++                type: { type: 'string', enum: ['reply', 'copy', 'url', 'call'] },
++                displayText: { type: 'string' },
++                id: { type: 'string' },
++                url: { type: 'string' },
++                copyCode: { type: 'string' },
++                phoneNumber: { type: 'string' },
++              },
++              required: ['type'],
++              ...isNotEmpty('id', 'url', 'phoneNumber'),
++            },
++          },
++        },
++        required: ['body', 'buttons', 'imageUrl'],
++      },
++    },
++    delay: {
++      type: 'integer',
++      description: 'Enter a value in milliseconds',
++    },
++    quoted: { ...quotedOptionsSchema },
++    everyOne: { type: 'boolean', enum: [true, false] },
++    mentioned: {
++      type: 'array',
++      minItems: 1,
++      uniqueItems: true,
++      items: {
++        type: 'string',
++        pattern: '^\\\\d+',
++        description: '"mentioned" must be an array of numeric strings',
++      },
++    },
++  },
++  required: ['number', 'body', 'cards'],
++};
+diff --git a/tests/interactive.test.ts b/tests/interactive.test.ts
+new file mode 100644
+index 0000000..d9d66b2
+--- /dev/null
++++ b/tests/interactive.test.ts
+@@ -0,0 +1,57 @@
++import assert from 'node:assert/strict';
++import test from 'node:test';
++
++import {
++  buildSingleSelectButton,
++  toNativeFlowButton,
++} from '../src/api/integrations/channel/whatsapp/helpers/interactiveMessage.helper';
++
++const deps = {
++  generateRandomId: () => 'id-fixo',
++  mapKeyType: new Map<any, string>([['random', 'random_key']]),
++};
++
++test('toNativeFlowButton: reply vira quick_reply com id', () => {
++  const b = toNativeFlowButton({ type: 'reply', displayText: 'Ver', id: 'b1' } as any, deps);
++  assert.equal(b.name, 'quick_reply');
++  const p = JSON.parse(b.buttonParamsJson);
++  assert.equal(p.display_text, 'Ver');
++  assert.equal(p.id, 'b1');
++});
++
++test('toNativeFlowButton: url vira cta_url', () => {
++  const b = toNativeFlowButton(
++    { type: 'url', displayText: 'Site', url: 'https://exemplo.com' } as any,
++    deps,
++  );
++  assert.equal(b.name, 'cta_url');
++  assert.equal(JSON.parse(b.buttonParamsJson).url, 'https://exemplo.com');
++});
++
++test('toNativeFlowButton: copy vira cta_copy', () => {
++  const b = toNativeFlowButton({ type: 'copy', displayText: 'Copiar', copyCode: 'EVO' } as any, deps);
++  assert.equal(b.name, 'cta_copy');
++  assert.equal(JSON.parse(b.buttonParamsJson).copy_code, 'EVO');
++});
++
++test('toNativeFlowButton: pix vira payment_info com a chave', () => {
++  const b = toNativeFlowButton(
++    { type: 'pix', displayText: 'PIX', name: 'Loja', key: 'chave-123', keyType: 'random' } as any,
++    deps,
++  );
++  assert.equal(b.name, 'payment_info');
++  const p = JSON.parse(b.buttonParamsJson);
++  assert.equal(p.payment_settings[0].pix_static_code.key, 'chave-123');
++  assert.equal(p.payment_settings[0].pix_static_code.merchant_name, 'Loja');
++});
++
++test('buildSingleSelectButton: monta sections e rows', () => {
++  const b = buildSingleSelectButton('Ver opções', [
++    { title: 'Semana', rows: [{ title: 'Segunda', description: '09h', rowId: 'seg' }] },
++  ]);
++  assert.equal(b.name, 'single_select');
++  const p = JSON.parse(b.buttonParamsJson);
++  assert.equal(p.title, 'Ver opções');
++  assert.equal(p.sections[0].rows[0].id, 'seg');
++  assert.equal(p.sections[0].rows[0].title, 'Segunda');
++});
