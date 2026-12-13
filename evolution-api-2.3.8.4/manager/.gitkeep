@@ -1,0 +1,7 @@
+Pasta exigida pelo Dockerfile (`COPY ./manager ./manager`).
+
+Vazia de propósito: o Manager UI não faz parte desta distribuição. Este arquivo garante que a
+pasta exista após o clone, senão o `docker build` falha no COPY.
+
+Para ter a interface do manager, construa a partir de
+https://github.com/evolution-foundation/evolution-manager-v2 e copie o `dist/` para cá.

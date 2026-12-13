@@ -1,0 +1,60 @@
+# Build e publica a imagem da Evolution API 2.3.8.4 no GHCR.
+#
+# Fluxo: push na main ou tag v* -> build -> push ghcr.io/<owner>/<repo>:<tag>
+# A imagem publicada é a mesma que roda em produção (fonte + patches já aplicados).
+name: imagem
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      # v6.0.3+ necessário: repos criados com SHA-256 (IDs de 64 caracteres)
+      # falham no checkout v4 com "couldn't find remote ref".
+      - uses: actions/checkout@v7
+
+      - name: Versão no fonte
+        id: ver
+        run: echo "versao=$(jq -r .version evolution-api-2.3.8.4/package.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login no GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Metadados
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=tag
+            type=sha,prefix=sha-
+            type=raw,value=${{ steps.ver.outputs.versao }}
+
+      - name: Build e push
+        uses: docker/build-push-action@v6
+        with:
+          context: evolution-api-2.3.8.4
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

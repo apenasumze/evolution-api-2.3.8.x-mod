@@ -1,0 +1,23 @@
+--- a/src/config/env.config.ts
++++ b/src/config/env.config.ts
+@@ -866,7 +866,19 @@
+       },
+       AUTHENTICATION: {
+         API_KEY: {
+-          KEY: process.env.AUTHENTICATION_API_KEY || '<chave-fixa-removida>',
++          // Sem default de proposito: chave ausente derruba o boot em vez de subir
++          // com uma chave fixa conhecida (o fallback do upstream foi removido).
++          KEY: (() => {
++            const key = process.env?.AUTHENTICATION_API_KEY;
++
++            if (!key) {
++              throw new Error(
++                'AUTHENTICATION_API_KEY nao definida: o servico nao sobe sem a chave global da API.',
++              );
++            }
++
++            return key;
++          })(),
+         },
+         EXPOSE_IN_FETCH_INSTANCES: process.env?.AUTHENTICATION_EXPOSE_IN_FETCH_INSTANCES === 'true',
+       },

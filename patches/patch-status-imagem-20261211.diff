@@ -1,0 +1,87 @@
+--- a/src/api/integrations/channel/whatsapp/whatsapp.baileys.service.ts
++++ b/src/api/integrations/channel/whatsapp/whatsapp.baileys.service.ts
+@@ -2695,6 +2695,16 @@
+     );
+   }
+ 
++
++  private normalizarStatusJidList(lista: string[]): string[] {
++    if (!Array.isArray(lista)) return lista;
++
++    return lista
++      .map((item) => String(item).trim())
++      .filter(Boolean)
++      .map((item) => (item.includes('@') ? item : createJid(item)));
++  }
++
+   private async formatStatusMessage(status: StatusMessage) {
+     if (!status.type) {
+       throw new BadRequestException('Type is required');
+@@ -2711,7 +2721,21 @@
+         throw new BadRequestException('Contacts not found');
+       }
+ 
+-      status.statusJidList = contacts.filter((contact) => contact.pushName).map((contact) => contact.remoteJid);
++      // Grupos nao sao destinatarios de status; ack 479 se entrarem na lista.
++      const jids = contacts
++        .filter((contact) => contact.pushName && contact.remoteJid && !contact.remoteJid.includes('@g.us'))
++        .map((contact) => contact.remoteJid);
++
++      // Lista mista PN + LID e rejeitada pelo servidor (ack 479). PN e o formato
++      // comprovado nesta conta; LID so entra quando nao houver PN nenhum.
++      const lids = jids.filter((jid) => jid.includes('@lid'));
++      const pns = jids.filter((jid) => jid.includes('@s.whatsapp.net'));
++
++      status.statusJidList = pns.length ? pns : lids;
++
++      if (!status.statusJidList.length) {
++        throw new BadRequestException('Contacts not found');
++      }
+     }
+ 
+     if (!status.statusJidList?.length && !status.allContacts) {
+@@ -2733,15 +2757,22 @@
+       };
+     }
+     if (status.type === 'image') {
++      // Aceita URL, caminho de arquivo ou base64 (antes, base64 virava nome de
++      // arquivo e estourava ENAMETOOLONG).
++      const imagem = isURL(status.content) ? { url: status.content } : Buffer.from(status.content, 'base64');
++
+       return {
+-        content: { image: { url: status.content }, caption: status.caption },
++        content: { image: imagem, caption: status.caption },
+         option: { statusJidList: status.statusJidList },
+       };
+     }
+ 
+     if (status.type === 'video') {
++      // Aceita URL, caminho de arquivo ou base64.
++      const video = isURL(status.content) ? { url: status.content } : Buffer.from(status.content, 'base64');
++
+       return {
+-        content: { video: { url: status.content }, caption: status.caption },
++        content: { video: video, caption: status.caption },
+         option: { statusJidList: status.statusJidList },
+       };
+     }
+@@ -2750,7 +2781,7 @@
+       const convert = await this.processAudioMp4(status.content);
+       if (Buffer.isBuffer(convert)) {
+         const result = {
+-          content: { audio: convert, ptt: true, mimetype: 'audio/ogg; codecs=opus' },
++          content: { audio: convert, ptt: true, mimetype: 'audio/mp4' },
+           option: { statusJidList: status.statusJidList },
+         };
+ 
+@@ -2770,6 +2801,10 @@
+ 
+     const status = await this.formatStatusMessage(mediaData);
+ 
++    if (status?.option?.statusJidList) {
++      status.option.statusJidList = this.normalizarStatusJidList(status.option.statusJidList);
++    }
++
+     const statusSent = await this.sendMessageWithTyping('status@broadcast', { status });
+ 
+     return statusSent;

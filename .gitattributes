@@ -1,0 +1,17 @@
+# Fonte veio do Linux: manter LF em todo o repositório.
+* text=auto eol=lf
+
+# Binários (sem normalização de linha)
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.eot binary
+*.zip binary
+*.gz binary
+*.pdf binary

@@ -1,0 +1,25 @@
+# nunca versionar credenciais nem artefatos de build
+.env
+.env.*
+!.env.example
+
+node_modules/
+dist/
+build/
+*.egg-info/
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# imagens e tarballs ficam em GitHub Release, não no histórico do Git
+*.tar
+*.tar.gz
+*.tgz
+*.tar.zst
+*.image
+
+# sistema
+.DS_Store
+Thumbs.db
+*.log
