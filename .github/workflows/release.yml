@@ -73,6 +73,7 @@ jobs:
           images: ${{ env.IMAGE }}
           tags: |
             type=ref,event=tag
+            type=raw,value=v${{ needs.validar.outputs.versao }}
             type=raw,value=${{ needs.validar.outputs.versao }}
 
       - name: Build e push
