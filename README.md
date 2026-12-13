@@ -69,7 +69,7 @@ Tags geradas: branch, tag Git, `sha-<commit>` e a versão do `package.json`.
 Tag `vX.Y.Z.W` dispara `.github/workflows/release.yml`:
 
 1. valida que a tag bate com `evolution-api-2.3.8.4/package.json` (falha se não bater);
-2. builda e publica a imagem no GHCR (`X.Y.Z.W`, `vX.Y.Z.W`, `sha-<commit>`);
+2. builda e publica a imagem no GHCR (`X.Y.Z.W` e `vX.Y.Z.W`);
 3. cria o GitHub Release com `evolution-api-X.Y.Z.W-image.tar.gz` e o `.sha256`.
 
 ```bash
