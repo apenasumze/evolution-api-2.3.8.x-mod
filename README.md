@@ -88,7 +88,9 @@ git push origin v2.3.8.4
 ```
 
 O build da `main` continua no `imagem.yml`; o `release.yml` cuida só de tags. Para reexecutar um
-release existente sem criar tag nova, use `workflow_dispatch` com a tag e `dry_run=false`.
+release existente sem criar tag nova, use `workflow_dispatch` com a tag e `dry_run=false`. Para
+alinhar uma tag já publicada ao mesmo manifest de outra (sem rebuild), use o `retag.yml` com
+`origem` e `destino` — ele usa `docker buildx imagetools create`.
 
 ## PR para o upstream
 
