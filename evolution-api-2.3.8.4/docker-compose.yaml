@@ -4,7 +4,7 @@ services:
   api:
     container_name: evolution_api
     build: .
-    image: evolution-api:2.3.8.4
+    image: evolution-api:2.3.8.5
     restart: always
     depends_on:
       - redis

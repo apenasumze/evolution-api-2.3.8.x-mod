@@ -1,4 +1,4 @@
-# Evolution API 2.3.8.4 — fork com correções de status
+# Evolution API 2.3.8.5 — fork com correções de status
 
 Fork da [Evolution API](https://github.com/EvolutionAPI/evolution-api) **2.3.8** com cinco
 correções no envio de **status/story** (`POST /message/sendStatus/<instância>`) e o backport de
@@ -73,14 +73,14 @@ obter o `libsignal` fixado no lockfile sem chave SSH. A opção npm
 
 ```bash
 cd evolution-api-2.3.8.4
-docker build -t evolution-api:2.3.8.4 .
+docker build -t evolution-api:2.3.8.5 .
 ```
 
 O build consome ~4 GB de RAM. Em host pequeno, limite:
 
 ```bash
 docker build --memory=4g --memory-swap=4g --cpu-quota=250000 \
-  -t evolution-api:2.3.8.4 .
+  -t evolution-api:2.3.8.5 .
 ```
 
 ## Imagem publicada (GHCR)
@@ -89,12 +89,12 @@ O workflow `.github/workflows/imagem.yml` publica em
 `ghcr.io/apenasumze/evolution-api-2.3.8.x-mod`:
 
 ```bash
-docker pull ghcr.io/apenasumze/evolution-api-2.3.8.x-mod:2.3.8.4
+docker pull ghcr.io/apenasumze/evolution-api-2.3.8.x-mod:2.3.8.5
 # ou pela tag do commit:
 docker pull ghcr.io/apenasumze/evolution-api-2.3.8.x-mod:sha-<commit>
 ```
 
-O build da `main` publica `main` e `sha-<commit>`; a tag de versão (`2.3.8.4`, `v2.3.8.4`) só é
+O build da `main` publica `main` e `sha-<commit>`; a tag de versão (`2.3.8.5`, `v2.3.8.5`) só é
 escrita pelo workflow de release, para não mudar debaixo de quem já consome.
 
 ## Release
@@ -106,8 +106,8 @@ Tag `vX.Y.Z.W` dispara `.github/workflows/release.yml`:
 3. cria o GitHub Release com `evolution-api-X.Y.Z.W-image.tar.gz` e o `.sha256`.
 
 ```bash
-git tag -a v2.3.8.4 -m "Evolution API 2.3.8.4"
-git push origin v2.3.8.4
+git tag -a v2.3.8.5 -m "Evolution API 2.3.8.5"
+git push origin v2.3.8.5
 ```
 
 O build da `main` continua no `imagem.yml`; o `release.yml` cuida só de tags. Para reexecutar um
@@ -136,7 +136,7 @@ só neste fork. O teste fica em `tests/interactive.test.ts` e roda com `npx tsx 
 ## Deploy
 
 ```bash
-docker service update --detach --image <imagem>:2.3.8.4 \
+docker service update --detach --image <imagem>:2.3.8.5 \
   --update-order stop-first --update-monitor 60s <serviço>
 ```
 
