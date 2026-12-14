@@ -1,4 +1,4 @@
-# Build e publica a imagem da Evolution API 2.3.8.4 no GHCR.
+# Build e publica a imagem da Evolution API 2.3.8.5 no GHCR.
 #
 # Fluxo: push na main -> build -> push ghcr.io/<owner>/<repo>:main
 # Tags v* são tratadas pelo release.yml (build + GHCR + GitHub Release).
@@ -45,7 +45,7 @@ jobs:
       - name: Build e push
         uses: docker/build-push-action@v7
         with:
-          context: evolution-api-2.3.8.4
+          context: evolution-api-2.3.8.5
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

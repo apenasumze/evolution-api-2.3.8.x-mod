@@ -1,6 +1,6 @@
 # Contrato de `POST /chat/findMessages/<instância>`
 
-Escopo: provedor Baileys (`evolution-api-2.3.8.4/src/api/integrations/channel/whatsapp/whatsapp.baileys.service.ts`,
+Escopo: provedor Baileys (`evolution-api-2.3.8.5/src/api/integrations/channel/whatsapp/whatsapp.baileys.service.ts`,
 método `fetchMessages`). As mudanças preservam o envelope de resposta e o isolamento por
 `instanceId` do registro da instância.
 
@@ -122,13 +122,13 @@ histórica congelada nem um cursor.
 
 ## Testes
 
-Os testes controlados ficam em `evolution-api-2.3.8.4/tests/findMessages.test.ts`. Sem a variável
+Os testes controlados ficam em `evolution-api-2.3.8.5/tests/findMessages.test.ts`. Sem a variável
 `FIND_MESSAGES_TEST_DB_URL` eles rodam os testes de contrato/plano e pulam os de banco. Com um
 Postgres descartável apontado por `FIND_MESSAGES_TEST_DB_URL` (os testes apagam registros de
 `MessageUpdate`, `Message` e `Instance` nesse banco):
 
 ```bash
-cd evolution-api-2.3.8.4
+cd evolution-api-2.3.8.5
 DATABASE_PROVIDER=postgresql \
 DATABASE_CONNECTION_URI="$FIND_MESSAGES_TEST_DB_URL" \
 npx prisma db push --schema ./prisma/postgresql-schema.prisma --skip-generate

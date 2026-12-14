@@ -25,5 +25,5 @@ Thumbs.db
 *.log
 
 # painel web do upstream (build estatico, precisa ir na imagem)
-!evolution-api-2.3.8.4/manager/dist/
-!evolution-api-2.3.8.4/manager/dist/**
+!evolution-api-2.3.8.5/manager/dist/
+!evolution-api-2.3.8.5/manager/dist/**

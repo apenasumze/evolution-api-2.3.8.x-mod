@@ -1,18 +1,18 @@
 # Alinha uma tag do GHCR ao mesmo manifest de outra, sem rebuild.
-# Uso: workflow_dispatch com origem=2.3.8.4 e destino=v2.3.8.4
+# Uso: workflow_dispatch com origem=2.3.8.5 e destino=v2.3.8.5
 name: retag
 
 on:
   workflow_dispatch:
     inputs:
       origem:
-        description: "Tag existente (ex.: 2.3.8.4)"
+        description: "Tag existente (ex.: 2.3.8.5)"
         required: true
-        default: "2.3.8.4"
+        default: "2.3.8.5"
       destino:
-        description: "Tag nova (ex.: v2.3.8.4)"
+        description: "Tag nova (ex.: v2.3.8.5)"
         required: true
-        default: "v2.3.8.4"
+        default: "v2.3.8.5"
 
 jobs:
   retag:

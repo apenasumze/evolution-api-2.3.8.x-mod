@@ -1,8 +1,9 @@
-# Evolution API 2.3.8.5 — fork com correções de status
+# Evolution API 2.3.8.5 — fork com correções de status e busca
 
 Fork da [Evolution API](https://github.com/EvolutionAPI/evolution-api) **2.3.8** com cinco
 correções no envio de **status/story** (`POST /message/sendStatus/<instância>`) e o backport de
-mensagens interativas (botões, listas, PIX e carrossel).
+mensagens interativas (botões, listas, PIX e carrossel). A versão 2.3.8.5 acrescenta o contrato
+corrigido de busca, filtros, ordenação e paginação de `chat/findMessages`.
 
 Este fork tem três camadas, separadas de propósito:
 
@@ -19,11 +20,14 @@ O patch de código foi verificado com `git apply --check` sobre a tag **2.3.8** 
 ## Estrutura
 
 ```
-evolution-api-2.3.8.4/   fonte completo + Dockerfile (contexto do build)
+evolution-api-2.3.8.5/   fonte completo + Dockerfile (contexto do build)
   manager/dist/          painel web (build do upstream, servido em /manager)
 patches/                 diff único de código + patch de hardening
 .github/workflows/       build (main) e release (tag) no GHCR
 ```
+
+O fonte da versão anterior permanece no histórico e na
+[tag `v2.3.8.4`](https://github.com/apenasumze/evolution-api-2.3.8.x-mod/tree/v2.3.8.4/evolution-api-2.3.8.4).
 
 A imagem **não é versionada no Git** (1,87 GB; o GitHub bloqueia arquivo >100 MB). Ela é publicada
 no **GHCR** e o Release anexa um `tar.gz` de ~380 MB com a imagem para `docker load`.
@@ -72,7 +76,7 @@ obter o `libsignal` fixado no lockfile sem chave SSH. A opção npm
 `npm ci`; o lockfile permanece inalterado.
 
 ```bash
-cd evolution-api-2.3.8.4
+cd evolution-api-2.3.8.5
 docker build -t evolution-api:2.3.8.5 .
 ```
 
@@ -83,10 +87,13 @@ docker build --memory=4g --memory-swap=4g --cpu-quota=250000 \
   -t evolution-api:2.3.8.5 .
 ```
 
-## Imagem publicada (GHCR)
+## Imagem no GHCR
 
 O workflow `.github/workflows/imagem.yml` publica em
 `ghcr.io/apenasumze/evolution-api-2.3.8.x-mod`:
+
+As tags numéricas ficam disponíveis após a execução do workflow de release. Uma imagem
+construída na VPS pode existir apenas no Docker local até essa publicação.
 
 ```bash
 docker pull ghcr.io/apenasumze/evolution-api-2.3.8.x-mod:2.3.8.5
@@ -101,7 +108,8 @@ escrita pelo workflow de release, para não mudar debaixo de quem já consome.
 
 Tag `vX.Y.Z.W` dispara `.github/workflows/release.yml`:
 
-1. valida que a tag bate com `evolution-api-2.3.8.4/package.json` (falha se não bater);
+1. resolve o contexto `evolution-api-<versão>` a partir da tag e valida o `package.json`
+   correspondente (falha se não bater), preservando a possibilidade de reexecutar releases anteriores;
 2. builda e publica a imagem no GHCR (`X.Y.Z.W` e `vX.Y.Z.W`);
 3. cria o GitHub Release com `evolution-api-X.Y.Z.W-image.tar.gz` e o `.sha256`.
 
@@ -182,6 +190,6 @@ O `.env.example` da base lista todas as variáveis disponíveis.
 ## Licença e créditos
 
 Base: [Evolution API](https://github.com/EvolutionAPI/evolution-api), Apache License 2.0 — ver
-[`evolution-api-2.3.8.4/LICENSE`](evolution-api-2.3.8.4/LICENSE) e
-[`NOTICE`](evolution-api-2.3.8.4/NOTICE). Os patches em `patches/` são modificações deste fork,
+[`evolution-api-2.3.8.5/LICENSE`](evolution-api-2.3.8.5/LICENSE) e
+[`NOTICE`](evolution-api-2.3.8.5/NOTICE). Os patches em `patches/` são modificações deste fork,
 distribuídas sob a mesma licença.

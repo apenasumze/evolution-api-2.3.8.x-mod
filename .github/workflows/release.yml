@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag existente (ex.: v2.3.8.4)"
+        description: "Tag existente (ex.: v2.3.8.5)"
         required: true
       dry_run:
         description: "Só validar e buildar, sem criar o Release"
@@ -19,7 +19,6 @@ on:
 
 env:
   IMAGE: ghcr.io/${{ github.repository }}
-  CONTEXTO: evolution-api-2.3.8.4
 
 jobs:
   validar:
@@ -27,6 +26,7 @@ jobs:
     outputs:
       versao: ${{ steps.ver.outputs.versao }}
       tag: ${{ steps.ver.outputs.tag }}
+      contexto: ${{ steps.ver.outputs.contexto }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -34,16 +34,24 @@ jobs:
 
       - name: Tag e package.json têm de bater
         id: ver
+        env:
+          TAG_ALVO: ${{ inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
-          versao=$(jq -r .version "$CONTEXTO/package.json")
-          tag="${{ inputs.tag || github.ref_name }}"
+          tag="$TAG_ALVO"
+          contexto="evolution-api-${tag#v}"
+          if [ ! -f "$contexto/package.json" ]; then
+            echo "fonte da tag $tag nao encontrado em $contexto" >&2
+            exit 1
+          fi
+          versao=$(jq -r .version "$contexto/package.json")
           if [ "v$versao" != "$tag" ]; then
             echo "tag $tag nao corresponde a package.json v$versao" >&2
             exit 1
           fi
           echo "versao=$versao" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "contexto=$contexto" >> "$GITHUB_OUTPUT"
 
   build:
     needs: validar
@@ -79,7 +87,7 @@ jobs:
       - name: Build e push
         uses: docker/build-push-action@v7
         with:
-          context: ${{ env.CONTEXTO }}
+          context: ${{ needs.validar.outputs.contexto }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
