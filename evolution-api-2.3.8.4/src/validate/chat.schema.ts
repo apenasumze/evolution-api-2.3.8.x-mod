@@ -1,3 +1,4 @@
+import { DeviceMessage } from '@prisma/client';
 import { JSONSchema7, JSONSchema7Definition } from 'json-schema';
 import { v4 } from 'uuid';
 
@@ -210,34 +211,66 @@ export const messageValidateSchema: JSONSchema7 = {
       type: 'object',
       properties: {
         _id: { type: 'string', minLength: 1 },
+        id: { type: 'string', minLength: 1 },
+        source: {
+          type: 'string',
+          enum: Object.values(DeviceMessage),
+          description: 'Invalid source: where.source must be a valid DeviceMessage value',
+        },
+        messageType: { type: 'string', minLength: 1 },
         key: {
           type: 'object',
-          if: {
-            propertyNames: {
-              enum: ['fromMe', 'remoteJid', 'id'],
+          properties: {
+            remoteJid: {
+              type: 'string',
+              minLength: 1,
+              description: 'The property cannot be empty',
             },
+            remoteJidAlt: {
+              type: 'string',
+              minLength: 1,
+              description: 'The property cannot be empty',
+            },
+            id: {
+              type: 'string',
+              minLength: 1,
+              description: 'The property cannot be empty',
+            },
+            fromMe: { type: 'boolean', enum: [true, false] },
+            participant: { type: 'string', minLength: 1 },
           },
-          then: {
-            properties: {
-              remoteJid: {
-                type: 'string',
-                minLength: 1,
-                description: 'The property cannot be empty',
-              },
-              id: {
-                type: 'string',
-                minLength: 1,
-                description: 'The property cannot be empty',
-              },
-              fromMe: { type: 'boolean', enum: [true, false] },
-            },
+        },
+        messageTimestamp: {
+          type: 'object',
+          properties: {
+            gte: { type: 'string', minLength: 1 },
+            lte: { type: 'string', minLength: 1 },
           },
         },
         message: { type: 'object' },
       },
       ...isNotEmpty('_id'),
     },
-    limit: { type: 'integer' },
+    sort: {
+      type: 'string',
+      enum: ['asc', 'desc'],
+      description: 'Invalid sort: allowed values are "asc" and "desc"',
+    },
+    offset: {
+      type: 'integer',
+      minimum: 1,
+      maximum: Number.MAX_SAFE_INTEGER,
+      description: 'Invalid offset: offset must be a positive safe integer (page size)',
+    },
+    page: {
+      type: 'integer',
+      minimum: 1,
+      maximum: Number.MAX_SAFE_INTEGER,
+      description: 'Invalid page: page must be a positive safe integer (1-based)',
+    },
+    limit: {
+      description: 'limit is not supported by chat/findMessages; use offset (page size) and page (1-based) instead',
+    },
   },
 };
 

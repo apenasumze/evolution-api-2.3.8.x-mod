@@ -43,6 +43,24 @@ Todas em `sendStatus`:
 Detalhes de implementação e a ordem de build/validação estão em
 [`patches/status-e-carrossel.diff`](patches/status-e-carrossel.diff).
 
+## Contrato de `chat/findMessages`
+
+O contrato completo de busca, filtros, ordenação e paginação está em
+[`docs/findMessages.md`](docs/findMessages.md). Resumo das mudanças desta camada:
+
+- `sort` (`asc`/`desc`, padrão `desc`) é aplicado de forma real antes da paginação, com
+  desempate determinístico por `(messageTimestamp, id)` na mesma direção; valor inválido retorna 400.
+- `offset` é o tamanho da página (padrão 50) e `page` é 1-based (padrão 1), ambos inteiros positivos;
+  página além da última retorna `records: []` com 200. `limit` é rejeitado com 400 orientando `offset`.
+- `where.key.fromMe=false` agora filtra de verdade; `messageTimestamp` aceita `gte` isolado, `lte`
+  isolado ou ambos, em ISO-8601 com fuso explícito, inclusivos, com 400 para data inválida ou
+  intervalo invertido.
+- Filtros de `remoteJid`/`remoteJidAlt` usam apenas os predicados informados, sem objetos vazios no `OR`.
+- Paginação fora da faixa de inteiros seguros, deslocamento não representável, datas fora da faixa
+  INT4 e `source` inválido retornam 400 antes da consulta ao banco.
+- O envelope `messages.{total,pages,currentPage,records}` não mudou. Impactos de compatibilidade e
+  a ressalva de paginação (inserções novas podem deslocar páginas) estão documentados no contrato.
+
 ## Build
 
 O `Dockerfile` roda `npm ci`, `prisma generate` e `tsup` dentro do container — não precisa de Node
