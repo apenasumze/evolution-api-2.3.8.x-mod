@@ -14,7 +14,11 @@ COPY ./tsconfig.json ./
 COPY ./tsup.config.ts ./
 COPY ./patches ./patches
 
-RUN npm ci --silent
+# Fetch locked GitHub dependencies over HTTPS without an SSH key in the builder.
+# Keep npm's git opt-in scoped to this install command.
+RUN git config --global url."https://github.com/".insteadOf "ssh://git@github.com/" && \
+    git config --global --add url."https://github.com/".insteadOf "git@github.com:" && \
+    npm_config_allow_git=all npm ci --silent
 
 COPY ./src ./src
 COPY ./public ./public

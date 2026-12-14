@@ -66,6 +66,11 @@ O contrato completo de busca, filtros, ordenação e paginação está em
 O `Dockerfile` roda `npm ci`, `prisma generate` e `tsup` dentro do container — não precisa de Node
 no host.
 
+Na instalação, URLs SSH do GitHub são convertidas para HTTPS no estágio de build, permitindo
+obter o `libsignal` fixado no lockfile sem chave SSH. A opção npm
+[`allow-git=all`](https://docs.npmjs.com/cli/using-npm/config/#allow-git) fica restrita ao comando
+`npm ci`; o lockfile permanece inalterado.
+
 ```bash
 cd evolution-api-2.3.8.4
 docker build -t evolution-api:2.3.8.4 .
